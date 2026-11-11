@@ -1,0 +1,10 @@
+Levenshtein
+nltk
+numpy
+pandas
+sentence-transformers
+spacy
+tqdm
+unidecode
+wordfreq
+
