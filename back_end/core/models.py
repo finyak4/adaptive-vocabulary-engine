@@ -65,7 +65,11 @@ class LexiconWord(models.Model):
 
 
 class UserWord(models.Model):
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="vocabulary")
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="vocabulary",
+    )
 
     word = models.CharField(max_length=100)
     pos_clean = models.CharField(max_length=20)
@@ -77,9 +81,7 @@ class UserWord(models.Model):
 
         indexes = [models.Index(fields=["user", "word"])]
 
-    def __str__(self):
+    def __str__(self) -> str:
         return (
-            f"{self.user.username} - ({self.word}), "
-            f"{self.pos_clean}, "
-            f"{self.date_added}, "
+            f"{self.user.username} - ({self.word}), {self.pos_clean}, {self.date_added}"
         )
