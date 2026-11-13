@@ -1,3 +1,85 @@
+from django.contrib.auth.models import AbstractUser
 from django.db import models
 
-# Create your models here.
+
+class User(AbstractUser):
+    native_language = models.CharField(max_length=5, blank=True, null=True)
+    vocab_theta = models.FloatField(default=0.0)
+    selected_domains = models.JSONField(default=list, blank=True)
+
+
+class LexiconWord(models.Model):
+    # Core Word Data
+    word = models.CharField(max_length=100, db_index=True)
+    pos_clean = models.CharField(max_length=20)
+    level = models.FloatField()
+    zipf_freq = models.FloatField()
+    b_base = models.FloatField()
+
+    # Domain Similarities (20 columns)
+    dom_it_cs = models.FloatField(default=0.0)
+    dom_finance_econ = models.FloatField(default=0.0)
+    dom_business_mgmt = models.FloatField(default=0.0)
+    dom_medicine_health = models.FloatField(default=0.0)
+    dom_biology_nature = models.FloatField(default=0.0)
+    dom_physics_engineering = models.FloatField(default=0.0)
+    dom_chemistry = models.FloatField(default=0.0)
+    dom_mathematics = models.FloatField(default=0.0)
+    dom_law_politics = models.FloatField(default=0.0)
+    dom_history_war = models.FloatField(default=0.0)
+    dom_psychology_soc = models.FloatField(default=0.0)
+    dom_philosophy_rel = models.FloatField(default=0.0)
+    dom_literature_arts = models.FloatField(default=0.0)
+    dom_music_film = models.FloatField(default=0.0)
+    dom_scifi_fantasy = models.FloatField(default=0.0)
+    dom_travel_geog = models.FloatField(default=0.0)
+    dom_food_culinary = models.FloatField(default=0.0)
+    dom_sports_fitness = models.FloatField(default=0.0)
+    dom_environment = models.FloatField(default=0.0)
+    dom_education_ling = models.FloatField(default=0.0)
+
+    # Cognate Scores (12 columns)
+    cog_pl = models.FloatField(default=0.0)
+    cog_es = models.FloatField(default=0.0)
+    cog_fr = models.FloatField(default=0.0)
+    cog_de = models.FloatField(default=0.0)
+    cog_it = models.FloatField(default=0.0)
+    cog_pt = models.FloatField(default=0.0)
+    cog_nl = models.FloatField(default=0.0)
+    cog_sv = models.FloatField(default=0.0)
+    cog_uk = models.FloatField(default=0.0)
+    cog_ru = models.FloatField(default=0.0)
+    cog_cs = models.FloatField(default=0.0)
+    cog_tr = models.FloatField(default=0.0)
+
+    def __str__(self) -> str:
+        return f"{self.word} ({self.pos_clean})"
+
+    def __repr__(self) -> str:
+        return (
+            f"{self.word} ({self.pos_clean}), "
+            f"Level: {self.level}, "
+            f"Freq: {self.zipf_freq}, "
+            f"B_base: {self.b_base}"
+        )
+
+
+class UserWord(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="vocabulary")
+
+    word = models.CharField(max_length=100)
+    pos_clean = models.CharField(max_length=20)
+
+    date_added = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("user", "word", "pos_clean")
+
+        indexes = [models.Index(fields=["user", "word"])]
+
+    def __str__(self):
+        return (
+            f"{self.user.username} - ({self.word}), "
+            f"{self.pos_clean}, "
+            f"{self.date_added}, "
+        )

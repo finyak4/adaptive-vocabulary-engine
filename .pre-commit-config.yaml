@@ -1,0 +1,51 @@
+
+repos:
+  # Basic Git checks
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        files: ^back_end/
+
+      - id: end-of-file-fixer
+        files: ^back_end/
+
+      - id: check-yaml
+        files: ^back_end/
+
+      - id: check-merge-conflict
+        files: ^back_end/
+
+  # Python tools
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.0
+    hooks:
+      - id: ruff
+        name: Ruff lint
+        args: [--fix]
+        files: ^back_end/
+
+      - id: ruff-format
+        name: Ruff format
+        files: ^back_end/
+
+  # Type checking
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.18.2
+    hooks:
+    - id: mypy
+      name: MyPy type checking
+      args: [--show-traceback, --explicit-package-bases, back_end]
+      pass_filenames: false
+      additional_dependencies:
+        - django
+        - django-stubs
+        - python-dotenv
+        - psycopg2-binary
+
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.8.6
+    hooks:
+      - id: bandit
+        name: Bandit security check
+        args: [-r, back_end]

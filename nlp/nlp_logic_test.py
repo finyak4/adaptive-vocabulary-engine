@@ -1,13 +1,12 @@
+import Levenshtein
 import spacy
 from unidecode import unidecode
-import Levenshtein
 from wordfreq import zipf_frequency
-
 
 nlp = spacy.load("en_core_web_sm", disable=["ner", "parser"])
 texts = [
     "I need to figure it out by tomorrow. The dog ran away.",
-    "He deposited money in the bank. Then he gave up."
+    "He deposited money in the bank. Then he gave up.",
 ]
 lt = """Tom did play hookey, and he had a very good time. He got
 back home barely in season to help Jim, the small colored
@@ -37,54 +36,64 @@ texts = [
     "I need to figure it out by tomorrow. The dog ran away.",
     "He deposited money in the bank. Then he gave up.",
     lt,
-    lt2
+    lt2,
 ]
 
 nlp = spacy.load("en_core_web_sm", disable=["ner", "textcat"])
 
+
 def extract_vocabulary_complete(texts):
     results = []
-    
+
     for doc in nlp.pipe(texts, batch_size=50):
         doc_vocab = set()
-        multi_word_tokens = set() 
-        
+        multi_word_tokens = set()
+
         for token in doc:
             if token.pos_ == "VERB":
                 # Find attached particles (prt) and prepositions (prep)
                 particles = [child for child in token.children if child.dep_ == "prt"]
-                prepositions = [child for child in token.children if child.dep_ == "prep"]
-                
+                prepositions = [
+                    child for child in token.children if child.dep_ == "prep"
+                ]
+
                 # 1. Handle 3-part phrasal verbs (e.g., "come up with")
                 if particles and prepositions:
                     # We just take the first particle and first preposition for simplicity
-                    lemma = f"{token.lemma_} {particles[0].lemma_} {prepositions[0].lemma_}"
+                    lemma = (
+                        f"{token.lemma_} {particles[0].lemma_} {prepositions[0].lemma_}"
+                    )
                     doc_vocab.add((lemma, "PHRASAL_VERB"))
                     multi_word_tokens.update([token, particles[0], prepositions[0]])
-                    
+
                 # 2. Handle standard Verb + Particle (e.g., "wake up")
                 elif particles:
                     lemma = f"{token.lemma_} {particles[0].lemma_}"
                     doc_vocab.add((lemma, "PHRASAL_VERB"))
                     multi_word_tokens.update([token, particles[0]])
-                    
+
                 # 3. Handle Verb + Preposition Candidates (e.g., "look into", "come across")
                 elif prepositions:
                     lemma = f"{token.lemma_} {prepositions[0].lemma_}"
                     doc_vocab.add((lemma, "PREP_VERB_CANDIDATE"))
 
         for token in doc:
-            if (token.is_punct or token.is_space or token.like_num or 
-                token.pos_ == "PROPN" or token in multi_word_tokens):
+            if (
+                token.is_punct
+                or token.is_space
+                or token.like_num
+                or token.pos_ == "PROPN"
+                or token in multi_word_tokens
+            ):
                 continue
-            
-            if token.dep_ == "prt": 
+
+            if token.dep_ == "prt":
                 continue
-                
+
             doc_vocab.add((token.lemma_, token.pos_))
-            
+
         results.append(list(doc_vocab))
-        
+
     return results
 
 

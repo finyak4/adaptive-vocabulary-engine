@@ -1,12 +1,12 @@
 from pathlib import Path
-import numpy as np
-import pandas as pd
-import nltk
-from nltk.corpus import wordnet as wn
-from unidecode import unidecode
+
 import Levenshtein
-from wordfreq import top_n_list
+import nltk
+import pandas as pd
+from nltk.corpus import wordnet as wn
 from tqdm import tqdm
+from unidecode import unidecode
+from wordfreq import top_n_list
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_READY_DIR = BASE_DIR.parent / "data_ready"
@@ -23,15 +23,15 @@ LANGUAGES = {
     "cog_pl": ("pol", "pl"),  # Polish
     "cog_es": ("spa", "es"),  # Spanish
     "cog_fr": ("fra", "fr"),  # French
-    "cog_de": (None,  "de"),  # German (uses wordfreq vocabulary matching)
+    "cog_de": (None, "de"),  # German (uses wordfreq vocabulary matching)
     "cog_it": ("ita", "it"),  # Italian
     "cog_pt": ("por", "pt"),  # Portuguese
     "cog_nl": ("nld", "nl"),  # Dutch
     "cog_sv": ("swe", "sv"),  # Swedish
-    "cog_uk": (None,  "uk"),  # Ukrainian (unidecode transliterates Cyrillic!)
-    "cog_ru": (None,  "ru"),  # Russian (unidecode transliterates Cyrillic!)
-    "cog_cs": (None,  "cs"),  # Czech
-    "cog_tr": (None,  "tr"),  # Turkish (catches French/English loanwords)
+    "cog_uk": (None, "uk"),  # Ukrainian (unidecode transliterates Cyrillic!)
+    "cog_ru": (None, "ru"),  # Russian (unidecode transliterates Cyrillic!)
+    "cog_cs": (None, "cs"),  # Czech
+    "cog_tr": (None, "tr"),  # Turkish (catches French/English loanwords)
 }
 
 POS_MAP = {"noun": wn.NOUN, "verb": wn.VERB, "adjective": wn.ADJ, "adverb": wn.ADV}
@@ -48,6 +48,7 @@ for col, (_, wf_code) in LANGUAGES.items():
             # Index by first letter so we only compare words starting with the same letter (or k/c)
             buckets.setdefault(clean_w[0], []).append(clean_w)
     wf_index[col] = buckets
+
 
 # 2. Score each word in fin.csv across all languages
 def compute_cognates_for_row(word, pos_clean):
@@ -83,7 +84,8 @@ def compute_cognates_for_row(word, pos_clean):
                 first_chars.add("f")  # 'philosophy' -> 'filozofia'
 
             candidates = [
-                fw for ch in first_chars
+                fw
+                for ch in first_chars
                 for fw in wf_index[col].get(ch, [])
                 if abs(len(fw) - len(eng)) <= 3
             ]
@@ -98,6 +100,7 @@ def compute_cognates_for_row(word, pos_clean):
 
     return scores
 
+
 print("Computing cognate scores for 7,900 words...")
 cognate_rows = [
     compute_cognates_for_row(w, p)
@@ -111,4 +114,7 @@ df_final = pd.concat([df, cog_df], axis=1)
 df_final["is_calibration_safe"] = (cog_df.max(axis=1) == 0.0).astype(int)
 
 df_final.to_csv(DATA_READY_DIR / "fin_master_complete.csv", index=False)
-print("Done! Master file saved. Calibration-safe words:", df_final["is_calibration_safe"].sum())
+print(
+    "Done! Master file saved. Calibration-safe words:",
+    df_final["is_calibration_safe"].sum(),
+)
