@@ -1,11 +1,57 @@
+from typing import Any, ClassVar
+
+from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 
 
+class CustomUserManager(BaseUserManager["User"]):
+    def create_user(
+        self,
+        email: str,
+        password: str | None = None,
+        **extra_fields: Any,
+    ) -> "User":
+        if not email:
+            raise ValueError("The Email field must be set")
+        email = self.normalize_email(email)
+        user = self.model(email=email, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(
+        self,
+        email: str,
+        password: str | None = None,
+        **extra_fields: Any,
+    ) -> "User":
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", True)
+
+        if extra_fields.get("is_staff") is not True:
+            raise ValueError("Superuser must have is_staff=True.")
+        if extra_fields.get("is_superuser") is not True:
+            raise ValueError("Superuser must have is_superuser=True.")
+
+        return self.create_user(email, password, **extra_fields)
+
+
 class User(AbstractUser):
+    username = None  # type: ignore[assignment]
+    email = models.EmailField("email address", unique=True)
+
     native_language = models.CharField(max_length=5, blank=True, null=True)
     vocab_theta = models.FloatField(default=0.0)
     selected_domains = models.JSONField(default=list, blank=True)
+
+    USERNAME_FIELD = "email"
+    REQUIRED_FIELDS: ClassVar[list[str]] = []
+
+    objects: ClassVar[CustomUserManager] = CustomUserManager()  # type: ignore[assignment]
+
+    def __str__(self) -> str:
+        return self.email
 
 
 class LexiconWord(models.Model):
@@ -82,6 +128,4 @@ class UserWord(models.Model):
         indexes = [models.Index(fields=["user", "word"])]
 
     def __str__(self) -> str:
-        return (
-            f"{self.user.username} - ({self.word}), {self.pos_clean}, {self.date_added}"
-        )
+        return f"{self.user.email} - ({self.word}), {self.pos_clean}, {self.date_added}"
