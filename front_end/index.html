@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NLP Reading — Adaptive Vocabulary Priming</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+    <!-- Top Navigation Bar -->
+    <header class="navbar">
+        <div class="container navbar-inner">
+            <a href="#" id="brand-link" class="brand">
+                NLP Reading <span class="brand-sub">Vocab Priming</span>
+            </a>
+
+            <!-- Shown when user is NOT logged in -->
+            <nav id="nav-guest" class="nav-links">
+                <button type="button" class="btn btn-link" data-target="view-home">Home</button>
+                <button type="button" class="btn btn-outline" data-target="view-login">Log In</button>
+                <button type="button" class="btn btn-primary" data-target="view-register">Register</button>
+            </nav>
+
+            <!-- Shown when user IS logged in -->
+            <nav id="nav-user" class="nav-links hidden">
+                <span id="nav-user-email" class="user-badge"></span>
+                <button type="button" class="btn btn-link" data-target="view-home">Workspace</button>
+                <button type="button" id="logout-btn" class="btn btn-outline">Log Out</button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="container main-content">
+        <!-- Global Alert Banner -->
+        <div id="alert-box" class="alert hidden" role="alert"></div>
+
+        <!-- 1. MAIN PAGE VIEW (Placeholder Workspace) -->
+        <section id="view-home" class="view">
+            <div class="hero-card">
+                <div class="hero-text">
+                    <h1>Adaptive Reading with Vocabulary Priming</h1>
+                    <p class="muted">
+                        Paste any English text below. Based on your vocabulary level (&theta;),
+                        native language cognates, and familiar domains, only <strong>new words</strong>
+                        are highlighted and primed before you start reading.
+                    </p>
+                </div>
+                <div id="profile-summary" class="profile-box">
+                    <p class="muted">Not signed in. Log in to personalize vocabulary filtering.</p>
+                </div>
+            </div>
+
+            <div class="workspace-grid">
+                <!-- Reading / Text Input Placeholder -->
+                <div class="card">
+                    <h2>1. Reading Passage (Placeholder)</h2>
+                    <textarea
+                        id="reading-text-placeholder"
+                        rows="8"
+                        placeholder="Paste an article or book chapter here..."
+                    >While Tom was eating his supper, Aunt Polly asked him questions that were full of guile, and very deep — for she wanted to trap him into damaging revealments. She loved to contemplate her most transparent devices as marvels of low cunning.</textarea>
+                    <div class="card-actions">
+                        <button type="button" id="analyze-placeholder-btn" class="btn btn-primary">
+                            Extract &amp; Prime Unfamiliar Words
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Pre-Reading Vocabulary Priming Placeholder -->
+                <div class="card">
+                    <h2>2. Pre-Reading Priming List (Placeholder)</h2>
+                    <p class="muted small">
+                        Words predicted as unfamiliar (P(known) &lt; 0.65) for your profile:
+                    </p>
+                    <ul class="priming-list">
+                        <li class="priming-item">
+                            <div>
+                                <strong>guile</strong> <span class="tag">noun &middot; C2</span>
+                                <p class="muted small">Sly or cunning intelligence (definitions coming soon).</p>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline">I know this</button>
+                        </li>
+                        <li class="priming-item">
+                            <div>
+                                <strong>contemplate</strong> <span class="tag">verb &middot; B2</span>
+                                <p class="muted small">Look thoughtfully for a long time at.</p>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline">I know this</button>
+                        </li>
+                        <li class="priming-item">
+                            <div>
+                                <strong>cunning</strong> <span class="tag">noun &middot; C1</span>
+                                <p class="muted small">Skill in achieving one's ends by deceit.</p>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline">I know this</button>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. LOGIN FORM VIEW -->
+        <section id="view-login" class="view hidden">
+            <div class="auth-card card">
+                <h2>Log In</h2>
+                <p class="muted small">Sign in with your email and password.</p>
+
+                <form id="login-form">
+                    <div class="form-group">
+                        <label for="login-email">Email Address</label>
+                        <input
+                            type="email"
+                            id="login-email"
+                            name="email"
+                            required
+                            placeholder="you@example.com"
+                        />
+                    </div>
+
+                    <div class="form-group">
+                        <label for="login-password">Password</label>
+                        <input
+                            type="password"
+                            id="login-password"
+                            name="password"
+                            required
+                            placeholder="Enter your password"
+                        />
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-block">Log In</button>
+                </form>
+
+                <p class="auth-switch muted small">
+                    Don't have an account?
+                    <a href="#" data-target="view-register">Register here</a>
+                </p>
+            </div>
+        </section>
+
+        <!-- 3. REGISTER FORM VIEW -->
+        <section id="view-register" class="view hidden">
+            <div class="auth-card auth-card-wide card">
+                <h2>Create Account</h2>
+                <p class="muted small">
+                    Select your native language and familiar domains so cognates and specialized
+                    vocabulary are calibrated accurately for you.
+                </p>
+
+                <form id="register-form">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="reg-email">Email Address</label>
+                            <input
+                                type="email"
+                                id="reg-email"
+                                name="email"
+                                required
+                                placeholder="you@example.com"
+                            />
+                        </div>
+
+                        <div class="form-group">
+                            <label for="reg-password">Password (min. 8 characters)</label>
+                            <input
+                                type="password"
+                                id="reg-password"
+                                name="password"
+                                minlength="8"
+                                required
+                                placeholder="At least 8 characters"
+                            />
+                        </div>
+                    </div>
+
+                    <!-- All 12 supported cognate languages from LexiconWord -->
+                    <div class="form-group">
+                        <label for="reg-language">Native Language (12 supported languages)</label>
+                        <select id="reg-language" name="native_language" required>
+                            <option value="">-- Select your native language --</option>
+                            <option value="pl">Polish (Polski)</option>
+                            <option value="es">Spanish (Espa&ntilde;ol)</option>
+                            <option value="fr">French (Fran&ccedil;ais)</option>
+                            <option value="de">German (Deutsch)</option>
+                            <option value="it">Italian (Italiano)</option>
+                            <option value="pt">Portuguese (Portugu&ecirc;s)</option>
+                            <option value="nl">Dutch (Nederlands)</option>
+                            <option value="sv">Swedish (Svenska)</option>
+                            <option value="uk">Ukrainian (&Ucy;&kcy;&rcy;&acy;&yicy;&ncy;&scy;&softcy;&kcy;&acy;)</option>
+                            <option value="ru">Russian (&Rcy;&ucy;&scy;&scy;&kcy;&icy;&jcy;)</option>
+                            <option value="cs">Czech (&Ccaron;e&scaron;tina)</option>
+                            <option value="tr">Turkish (T&uuml;rk&ccedil;e)</option>
+                        </select>
+                    </div>
+
+                    <!-- All 20 supported semantic domains from LexiconWord / embed.py -->
+                    <div class="form-group">
+                        <label>Familiar Domains (20 supported domains &mdash; select all that apply)</label>
+                        <div class="checkbox-grid">
+                            <label><input type="checkbox" name="domain" value="dom_it_cs" /> IT &amp; Computer Science</label>
+                            <label><input type="checkbox" name="domain" value="dom_finance_econ" /> Finance &amp; Economics</label>
+                            <label><input type="checkbox" name="domain" value="dom_business_mgmt" /> Business &amp; Management</label>
+                            <label><input type="checkbox" name="domain" value="dom_medicine_health" /> Medicine &amp; Health</label>
+                            <label><input type="checkbox" name="domain" value="dom_biology_nature" /> Biology &amp; Nature</label>
+                            <label><input type="checkbox" name="domain" value="dom_physics_engineering" /> Physics &amp; Engineering</label>
+                            <label><input type="checkbox" name="domain" value="dom_chemistry" /> Chemistry</label>
+                            <label><input type="checkbox" name="domain" value="dom_mathematics" /> Mathematics</label>
+                            <label><input type="checkbox" name="domain" value="dom_law_politics" /> Law &amp; Politics</label>
+                            <label><input type="checkbox" name="domain" value="dom_history_war" /> History &amp; Warfare</label>
+                            <label><input type="checkbox" name="domain" value="dom_psychology_soc" /> Psychology &amp; Sociology</label>
+                            <label><input type="checkbox" name="domain" value="dom_philosophy_rel" /> Philosophy &amp; Religion</label>
+                            <label><input type="checkbox" name="domain" value="dom_literature_arts" /> Literature &amp; Visual Arts</label>
+                            <label><input type="checkbox" name="domain" value="dom_music_film" /> Music, Film &amp; Media</label>
+                            <label><input type="checkbox" name="domain" value="dom_scifi_fantasy" /> Sci-Fi &amp; Fantasy</label>
+                            <label><input type="checkbox" name="domain" value="dom_travel_geog" /> Travel &amp; Geography</label>
+                            <label><input type="checkbox" name="domain" value="dom_food_culinary" /> Food &amp; Culinary Arts</label>
+                            <label><input type="checkbox" name="domain" value="dom_sports_fitness" /> Sports &amp; Fitness</label>
+                            <label><input type="checkbox" name="domain" value="dom_environment" /> Environment &amp; Climate</label>
+                            <label><input type="checkbox" name="domain" value="dom_education_ling" /> Education &amp; Linguistics</label>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-block">Register</button>
+                </form>
+
+                <p class="auth-switch muted small">
+                    Already have an account?
+                    <a href="#" data-target="view-login">Log in here</a>
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
