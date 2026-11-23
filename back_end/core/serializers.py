@@ -49,11 +49,6 @@ class RegisterSerializer(serializers.ModelSerializer):
         choices=SUPPORTED_LANGUAGES,
         required=True,
     )
-    selected_domains = serializers.ListField(
-        child=serializers.ChoiceField(choices=SUPPORTED_DOMAINS),
-        required=False,
-        default=list,
-    )
 
     class Meta:
         model = User
@@ -62,7 +57,6 @@ class RegisterSerializer(serializers.ModelSerializer):
             "email",
             "password",
             "native_language",
-            "selected_domains",
         )
 
     def create(self, validated_data: dict[str, Any]) -> User:

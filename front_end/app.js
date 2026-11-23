@@ -42,6 +42,8 @@ const DOMAIN_LABELS = {
     dom_education_ling: "Education & Ling",
 };
 
+const MAX_IRT_STEPS = 25;
+
 // DOM Elements
 const views = document.querySelectorAll(".view");
 const navGuest = document.getElementById("nav-guest");
@@ -56,6 +58,29 @@ const logoutBtn = document.getElementById("logout-btn");
 const brandLink = document.getElementById("brand-link");
 const analyzePlaceholderBtn = document.getElementById("analyze-placeholder-btn");
 
+// IRT Elements
+const irtSetupCard = document.getElementById("irt-setup");
+const irtQuestionCard = document.getElementById("irt-question");
+const irtCompleteCard = document.getElementById("irt-complete");
+const irtStartForm = document.getElementById("irt-start-form");
+const irtClearDomainsBtn = document.getElementById("irt-clear-domains-btn");
+const irtStepBadge = document.getElementById("irt-step-badge");
+const irtLiveStats = document.getElementById("irt-live-stats");
+const irtProgressFill = document.getElementById("irt-progress-fill");
+const irtWordPos = document.getElementById("irt-word-pos");
+const irtWordText = document.getElementById("irt-word-text");
+const irtBtnKnown = document.getElementById("irt-btn-known");
+const irtBtnUnknown = document.getElementById("irt-btn-unknown");
+const irtRetakeBtn = document.getElementById("irt-retake-btn");
+
+const irtResTheta = document.getElementById("irt-res-theta");
+const irtResSeeded = document.getElementById("irt-res-seeded");
+const irtResSteps = document.getElementById("irt-res-steps");
+const irtResSe = document.getElementById("irt-res-se");
+
+// State for active IRT word
+let currentIrtWordId = null;
+
 // ---------------------------------------------------------------------------
 // 1. View Navigation & Alert Helpers
 // ---------------------------------------------------------------------------
@@ -65,6 +90,10 @@ function showView(viewId) {
         section.classList.toggle("hidden", section.id !== viewId);
     });
     hideAlert();
+
+    if (viewId === "view-irt") {
+        showIrtStage("setup");
+    }
 }
 
 function showAlert(message, type = "error") {
@@ -209,6 +238,10 @@ function renderLoggedInState(user) {
         typeof user.vocab_theta === "number" ? user.vocab_theta.toFixed(2) : "0.00";
 
     const domains = Array.isArray(user.selected_domains) ? user.selected_domains : [];
+
+    // Sync IRT domain checkboxes with user's saved domains
+    syncIrtDomainCheckboxes(domains);
+
     const domainPillsHtml = domains.length
         ? `<div class="domain-pills">${domains
               .map(
@@ -216,7 +249,7 @@ function renderLoggedInState(user) {
                       `<span class="domain-pill">${DOMAIN_LABELS[d] || d}</span>`
               )
               .join("")}</div>`
-        : `<div class="muted small">No specialized domains selected</div>`;
+        : `<div class="muted small">No domains selected yet &mdash; take the Vocab Test to calibrate.</div>`;
 
     profileSummary.innerHTML = `
         <div><strong>Signed in:</strong> ${user.email}</div>
@@ -236,7 +269,136 @@ function renderLoggedOutState() {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Form Handlers: Login, Register, Logout
+// 5. IRT Calibration Test Logic
+// ---------------------------------------------------------------------------
+
+function showIrtStage(stage) {
+    irtSetupCard.classList.toggle("hidden", stage !== "setup");
+    irtQuestionCard.classList.toggle("hidden", stage !== "question");
+    irtCompleteCard.classList.toggle("hidden", stage !== "complete");
+}
+
+function syncIrtDomainCheckboxes(selectedDomains) {
+    const selectedSet = new Set(selectedDomains);
+    irtStartForm
+        .querySelectorAll('input[name="irt_domain"]')
+        .forEach((checkbox) => {
+            checkbox.checked = selectedSet.has(checkbox.value);
+        });
+}
+
+irtClearDomainsBtn.addEventListener("click", () => {
+    irtStartForm
+        .querySelectorAll('input[name="irt_domain"]')
+        .forEach((checkbox) => {
+            checkbox.checked = false;
+        });
+});
+
+function renderIrtQuestion(step, word, theta = 0.0, se = null) {
+    currentIrtWordId = word.id;
+    irtStepBadge.textContent = `Step ${step} / ${MAX_IRT_STEPS}`;
+    irtWordText.textContent = word.text;
+    irtWordPos.textContent = word.pos || "word";
+
+    const progressPct = Math.min(100, Math.round((step / MAX_IRT_STEPS) * 100));
+    irtProgressFill.style.width = `${progressPct}%`;
+
+    if (se !== null) {
+        irtLiveStats.textContent = `θ: ${Number(theta).toFixed(2)} · SE: ${Number(se).toFixed(2)}`;
+    } else {
+        irtLiveStats.textContent = `θ: ${Number(theta).toFixed(2)}`;
+    }
+}
+
+irtStartForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    hideAlert();
+
+    const selectedDomains = Array.from(
+        irtStartForm.querySelectorAll('input[name="irt_domain"]:checked')
+    ).map((checkbox) => checkbox.value);
+
+    try {
+        const response = await authFetch("/irt/start/", {
+            method: "POST",
+            body: JSON.stringify({ domains: selectedDomains }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            showAlert(data.error || "Could not start calibration test.");
+            return;
+        }
+
+        renderIrtQuestion(data.step, data.word, 0.0, null);
+        showIrtStage("question");
+        await loadUserProfile();
+    } catch {
+        showAlert("Network error while starting calibration test.");
+    }
+});
+
+async function submitIrtAnswer(knownValue) {
+    if (currentIrtWordId === null) {
+        return;
+    }
+
+    irtBtnKnown.disabled = true;
+    irtBtnUnknown.disabled = true;
+    hideAlert();
+
+    try {
+        const response = await authFetch("/irt/answer/", {
+            method: "POST",
+            body: JSON.stringify({
+                word_id: currentIrtWordId,
+                known: knownValue,
+            }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            showAlert(data.error || "Failed to submit answer.");
+            return;
+        }
+
+        if (data.is_complete) {
+            currentIrtWordId = null;
+            irtResTheta.textContent = Number(data.final_theta).toFixed(3);
+            irtResSeeded.textContent = String(data.seeded_words ?? 0);
+            irtResSteps.textContent = String(data.steps_taken);
+            irtResSe.textContent = Number(data.standard_error).toFixed(3);
+
+            showIrtStage("complete");
+            await loadUserProfile();
+        } else {
+            renderIrtQuestion(
+                data.step,
+                data.word,
+                data.theta ?? 0.0,
+                data.standard_error ?? null
+            );
+        }
+    } catch {
+        showAlert("Network error while submitting answer.");
+    } finally {
+        irtBtnKnown.disabled = false;
+        irtBtnUnknown.disabled = false;
+    }
+}
+
+irtBtnKnown.addEventListener("click", () => submitIrtAnswer(1));
+irtBtnUnknown.addEventListener("click", () => submitIrtAnswer(0));
+
+irtRetakeBtn.addEventListener("click", () => {
+    showIrtStage("setup");
+});
+
+// ---------------------------------------------------------------------------
+// 6. Auth Form Handlers: Login, Register, Logout
 // ---------------------------------------------------------------------------
 
 loginForm.addEventListener("submit", async (event) => {
@@ -278,10 +440,6 @@ registerForm.addEventListener("submit", async (event) => {
     const password = document.getElementById("reg-password").value;
     const nativeLanguage = document.getElementById("reg-language").value;
 
-    const selectedDomains = Array.from(
-        registerForm.querySelectorAll('input[name="domain"]:checked')
-    ).map((checkbox) => checkbox.value);
-
     try {
         const response = await fetch(`${API_BASE}/register/`, {
             method: "POST",
@@ -290,7 +448,6 @@ registerForm.addEventListener("submit", async (event) => {
                 email,
                 password,
                 native_language: nativeLanguage,
-                selected_domains: selectedDomains,
             }),
         });
 

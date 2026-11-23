@@ -25,6 +25,7 @@
             <nav id="nav-user" class="nav-links hidden">
                 <span id="nav-user-email" class="user-badge"></span>
                 <button type="button" class="btn btn-link" data-target="view-home">Workspace</button>
+                <button type="button" class="btn btn-primary" data-target="view-irt">Vocab Test (IRT)</button>
                 <button type="button" id="logout-btn" class="btn btn-outline">Log Out</button>
             </nav>
         </div>
@@ -100,7 +101,119 @@
             </div>
         </section>
 
-        <!-- 2. LOGIN FORM VIEW -->
+        <!-- 2. IRT VOCABULARY CALIBRATION TEST VIEW -->
+        <section id="view-irt" class="view hidden">
+            <!-- Stage A: Domain Selection & Start -->
+            <div id="irt-setup" class="card irt-container">
+                <h2>Adaptive Vocabulary Calibration (IRT)</h2>
+                <p class="muted small">
+                    First, select the topics/domains you are familiar with. Then we will show you
+                    10&ndash;25 adaptive words to estimate your vocabulary level (&theta;) and seed your known vocabulary.
+                </p>
+
+                <form id="irt-start-form">
+                    <div class="form-group">
+                        <div class="domain-header-row">
+                            <label>Familiar Domains (20 supported domains &mdash; select all that apply)</label>
+                            <button type="button" id="irt-clear-domains-btn" class="btn btn-sm btn-link">
+                                Clear all
+                            </button>
+                        </div>
+                        <div id="irt-domains-grid" class="checkbox-grid">
+                            <label><input type="checkbox" name="irt_domain" value="dom_it_cs" /> IT &amp; Computer Science</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_finance_econ" /> Finance &amp; Economics</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_business_mgmt" /> Business &amp; Management</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_medicine_health" /> Medicine &amp; Health</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_biology_nature" /> Biology &amp; Nature</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_physics_engineering" /> Physics &amp; Engineering</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_chemistry" /> Chemistry</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_mathematics" /> Mathematics</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_law_politics" /> Law &amp; Politics</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_history_war" /> History &amp; Warfare</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_psychology_soc" /> Psychology &amp; Sociology</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_philosophy_rel" /> Philosophy &amp; Religion</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_literature_arts" /> Literature &amp; Visual Arts</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_music_film" /> Music, Film &amp; Media</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_scifi_fantasy" /> Sci-Fi &amp; Fantasy</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_travel_geog" /> Travel &amp; Geography</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_food_culinary" /> Food &amp; Culinary Arts</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_sports_fitness" /> Sports &amp; Fitness</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_environment" /> Environment &amp; Climate</label>
+                            <label><input type="checkbox" name="irt_domain" value="dom_education_ling" /> Education &amp; Linguistics</label>
+                        </div>
+                    </div>
+
+                    <button type="submit" id="irt-start-btn" class="btn btn-primary btn-block">
+                        Start Calibration Test
+                    </button>
+                </form>
+            </div>
+
+            <!-- Stage B: Active Word Question Card -->
+            <div id="irt-question" class="card irt-question-card hidden">
+                <div class="irt-status-bar">
+                    <span id="irt-step-badge" class="tag">Step 1 / 25</span>
+                    <span id="irt-live-stats" class="muted small">&theta;: 0.00</span>
+                </div>
+
+                <div class="irt-progress-track">
+                    <div id="irt-progress-fill" class="irt-progress-fill"></div>
+                </div>
+
+                <div class="irt-word-box">
+                    <span id="irt-word-pos" class="irt-pos-badge">noun</span>
+                    <h2 id="irt-word-text" class="irt-word-title">word</h2>
+                    <p class="muted small">Do you know the meaning of this word?</p>
+                </div>
+
+                <div class="irt-actions">
+                    <button type="button" id="irt-btn-unknown" class="btn btn-outline irt-answer-btn">
+                        I Don't Know
+                    </button>
+                    <button type="button" id="irt-btn-known" class="btn btn-success irt-answer-btn">
+                        I Know This Word
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stage C: Completion & Results Summary -->
+            <div id="irt-complete" class="card irt-question-card hidden">
+                <h2>Calibration Complete!</h2>
+                <p class="muted small">
+                    Your vocabulary profile has been calibrated and your known words have been seeded.
+                </p>
+
+                <div class="irt-results-grid">
+                    <div class="irt-stat-card">
+                        <span class="muted small">Estimated Ability (&theta;)</span>
+                        <strong id="irt-res-theta" class="irt-stat-value">0.000</strong>
+                    </div>
+                    <div class="irt-stat-card">
+                        <span class="muted small">Seeded Known Words</span>
+                        <strong id="irt-res-seeded" class="irt-stat-value">0</strong>
+                    </div>
+                    <div class="irt-stat-card">
+                        <span class="muted small">Questions Taken</span>
+                        <strong id="irt-res-steps" class="irt-stat-value">0</strong>
+                    </div>
+                    <div class="irt-stat-card">
+                        <span class="muted small">Standard Error (SE)</span>
+                        <strong id="irt-res-se" class="irt-stat-value">0.000</strong>
+                    </div>
+                </div>
+
+                <div class="irt-actions">
+                    <button type="button" id="irt-retake-btn" class="btn btn-outline">
+                        Retake Test
+                    </button>
+                    <button type="button" class="btn btn-primary" data-target="view-home">
+                        Go to Reading Workspace
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. LOGIN FORM VIEW -->
         <section id="view-login" class="view hidden">
             <div class="auth-card card">
                 <h2>Log In</h2>
@@ -139,44 +252,41 @@
             </div>
         </section>
 
-        <!-- 3. REGISTER FORM VIEW -->
+        <!-- 4. REGISTER FORM VIEW (Domain selection removed; only Email, Password, Native Language) -->
         <section id="view-register" class="view hidden">
-            <div class="auth-card auth-card-wide card">
+            <div class="auth-card card">
                 <h2>Create Account</h2>
                 <p class="muted small">
-                    Select your native language and familiar domains so cognates and specialized
-                    vocabulary are calibrated accurately for you.
+                    Select your native language so cognate vocabulary is calibrated for you.
                 </p>
 
                 <form id="register-form">
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label for="reg-email">Email Address</label>
-                            <input
-                                type="email"
-                                id="reg-email"
-                                name="email"
-                                required
-                                placeholder="you@example.com"
-                            />
-                        </div>
+                    <div class="form-group">
+                        <label for="reg-email">Email Address</label>
+                        <input
+                            type="email"
+                            id="reg-email"
+                            name="email"
+                            required
+                            placeholder="you@example.com"
+                        />
+                    </div>
 
-                        <div class="form-group">
-                            <label for="reg-password">Password (min. 8 characters)</label>
-                            <input
-                                type="password"
-                                id="reg-password"
-                                name="password"
-                                minlength="8"
-                                required
-                                placeholder="At least 8 characters"
-                            />
-                        </div>
+                    <div class="form-group">
+                        <label for="reg-password">Password (min. 8 characters)</label>
+                        <input
+                            type="password"
+                            id="reg-password"
+                            name="password"
+                            minlength="8"
+                            required
+                            placeholder="At least 8 characters"
+                        />
                     </div>
 
                     <!-- All 12 supported cognate languages from LexiconWord -->
                     <div class="form-group">
-                        <label for="reg-language">Native Language (12 supported languages)</label>
+                        <label for="reg-language">Native Language</label>
                         <select id="reg-language" name="native_language" required>
                             <option value="">-- Select your native language --</option>
                             <option value="pl">Polish (Polski)</option>
@@ -192,33 +302,6 @@
                             <option value="cs">Czech (&Ccaron;e&scaron;tina)</option>
                             <option value="tr">Turkish (T&uuml;rk&ccedil;e)</option>
                         </select>
-                    </div>
-
-                    <!-- All 20 supported semantic domains from LexiconWord / embed.py -->
-                    <div class="form-group">
-                        <label>Familiar Domains (20 supported domains &mdash; select all that apply)</label>
-                        <div class="checkbox-grid">
-                            <label><input type="checkbox" name="domain" value="dom_it_cs" /> IT &amp; Computer Science</label>
-                            <label><input type="checkbox" name="domain" value="dom_finance_econ" /> Finance &amp; Economics</label>
-                            <label><input type="checkbox" name="domain" value="dom_business_mgmt" /> Business &amp; Management</label>
-                            <label><input type="checkbox" name="domain" value="dom_medicine_health" /> Medicine &amp; Health</label>
-                            <label><input type="checkbox" name="domain" value="dom_biology_nature" /> Biology &amp; Nature</label>
-                            <label><input type="checkbox" name="domain" value="dom_physics_engineering" /> Physics &amp; Engineering</label>
-                            <label><input type="checkbox" name="domain" value="dom_chemistry" /> Chemistry</label>
-                            <label><input type="checkbox" name="domain" value="dom_mathematics" /> Mathematics</label>
-                            <label><input type="checkbox" name="domain" value="dom_law_politics" /> Law &amp; Politics</label>
-                            <label><input type="checkbox" name="domain" value="dom_history_war" /> History &amp; Warfare</label>
-                            <label><input type="checkbox" name="domain" value="dom_psychology_soc" /> Psychology &amp; Sociology</label>
-                            <label><input type="checkbox" name="domain" value="dom_philosophy_rel" /> Philosophy &amp; Religion</label>
-                            <label><input type="checkbox" name="domain" value="dom_literature_arts" /> Literature &amp; Visual Arts</label>
-                            <label><input type="checkbox" name="domain" value="dom_music_film" /> Music, Film &amp; Media</label>
-                            <label><input type="checkbox" name="domain" value="dom_scifi_fantasy" /> Sci-Fi &amp; Fantasy</label>
-                            <label><input type="checkbox" name="domain" value="dom_travel_geog" /> Travel &amp; Geography</label>
-                            <label><input type="checkbox" name="domain" value="dom_food_culinary" /> Food &amp; Culinary Arts</label>
-                            <label><input type="checkbox" name="domain" value="dom_sports_fitness" /> Sports &amp; Fitness</label>
-                            <label><input type="checkbox" name="domain" value="dom_environment" /> Environment &amp; Climate</label>
-                            <label><input type="checkbox" name="domain" value="dom_education_ling" /> Education &amp; Linguistics</label>
-                        </div>
                     </div>
 
                     <button type="submit" class="btn btn-primary btn-block">Register</button>
