@@ -1,8 +1,13 @@
+"""DRF serializers for user registration and profile management."""
+
+import logging
 from typing import Any
 
 from rest_framework import serializers
 
 from core.models import User
+
+logger = logging.getLogger(__name__)
 
 SUPPORTED_LANGUAGES = (
     ("pl", "Polish"),
@@ -44,6 +49,8 @@ SUPPORTED_DOMAINS = (
 
 
 class RegisterSerializer(serializers.ModelSerializer):
+    """Validates new account registration payloads and hashes user passwords."""
+
     password = serializers.CharField(write_only=True, min_length=8)
     native_language = serializers.ChoiceField(
         choices=SUPPORTED_LANGUAGES,
@@ -60,10 +67,15 @@ class RegisterSerializer(serializers.ModelSerializer):
         )
 
     def create(self, validated_data: dict[str, Any]) -> User:
-        return User.objects.create_user(**validated_data)
+        """Delegate user creation to CustomUserManager.create_user for hashing."""
+        user = User.objects.create_user(**validated_data)
+        logger.debug("RegisterSerializer created user id=%s", user.id)
+        return user
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
+    """Serializes user profile details and validates preference updates."""
+
     native_language = serializers.ChoiceField(
         choices=SUPPORTED_LANGUAGES,
         required=False,

@@ -1,3 +1,5 @@
+"""Automated test suite for Authentication, User Profile, and IRT Calibration APIs."""
+
 from typing import Any
 from unittest.mock import patch
 
@@ -21,16 +23,21 @@ class FakeRedis:
         self.store: dict[str, str] = {}
 
     def get(self, key: str) -> str | None:
+        """Retrieve a string value by key if present."""
         return self.store.get(key)
 
     def setex(self, key: str, _ttl: int, value: str) -> None:
+        """Store a serialized JSON state string under `key`."""
         self.store[key] = value
 
     def delete(self, key: str) -> None:
+        """Remove `key` from the in-memory store."""
         self.store.pop(key, None)
 
 
 class AuthAPITests(APITestCase):
+    """Integration tests for registration, JWT login/refresh, profile, and logout."""
+
     def setUp(self) -> None:
         self.register_url = reverse("auth_register")
         self.login_url = reverse("token_obtain_pair")
@@ -47,6 +54,7 @@ class AuthAPITests(APITestCase):
         )
 
     def test_register_success(self) -> None:
+        """Verify that valid registration creates a user with a hashed password."""
         payload = {
             "email": "newuser@example.com",
             "password": self.user_pass,
@@ -63,6 +71,7 @@ class AuthAPITests(APITestCase):
         self.assertTrue(created_user.check_password(self.user_pass))
 
     def test_register_rejects_invalid_language_or_duplicate_email(self) -> None:
+        """Verify 400 Bad Request on unsupported language codes or duplicate emails."""
         bad_lang_response = self.client.post(
             self.register_url,
             {
@@ -86,6 +95,7 @@ class AuthAPITests(APITestCase):
         self.assertEqual(dup_email_response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_login_and_token_refresh(self) -> None:
+        """Verify JWT access/refresh token issuance and refresh flow."""
         login_res = self.client.post(
             self.login_url,
             {"email": self.user_email, "password": self.user_pass},
@@ -104,6 +114,7 @@ class AuthAPITests(APITestCase):
         self.assertIn("access", refresh_res.data)
 
     def test_login_invalid_credentials(self) -> None:
+        """Verify 401 Unauthorized when logging in with an incorrect password."""
         response = self.client.post(
             self.login_url,
             {"email": self.user_email, "password": "WrongPassword999"},
@@ -112,6 +123,7 @@ class AuthAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     def test_profile_requires_auth_and_allows_update(self) -> None:
+        """Verify profile auth protection, PATCH updates, and read-only theta."""
         unauth_res = self.client.get(self.profile_url)
         self.assertEqual(unauth_res.status_code, status.HTTP_401_UNAUTHORIZED)
 
@@ -140,6 +152,7 @@ class AuthAPITests(APITestCase):
         self.assertEqual(self.user.vocab_theta, 0.0)
 
     def test_logout_blacklists_refresh_token(self) -> None:
+        """Verify logout blacklists the refresh token and rejects subsequent reuse."""
         login_res = self.client.post(
             self.login_url,
             {"email": self.user_email, "password": self.user_pass},
@@ -166,6 +179,8 @@ class AuthAPITests(APITestCase):
 
 
 class IRTAPITests(APITestCase):
+    """Integration and unit tests for the IRT test and LLTM vocabulary seeding."""
+
     def setUp(self) -> None:
         self.start_url = reverse("irt_start")
         self.answer_url = reverse("irt_answer")
@@ -212,6 +227,7 @@ class IRTAPITests(APITestCase):
         self.redis_patcher.stop()
 
     def test_start_vocab_test_saves_domains_and_returns_first_word(self) -> None:
+        """Verify `/api/irt/start/` filters domains and picks a non-cognate word."""
         response = self.client.post(
             self.start_url,
             {"domains": ["dom_it_cs", "invalid_domain"]},
@@ -230,6 +246,7 @@ class IRTAPITests(APITestCase):
         self.assertEqual(self.user.selected_domains, ["dom_it_cs"])
 
     def test_answer_word_updates_theta_and_rejects_duplicates(self) -> None:
+        """Verify answering a word updates theta and duplicate word_ids return 400."""
         start_res = self.client.post(
             self.start_url,
             {"domains": ["dom_it_cs"]},
@@ -256,6 +273,7 @@ class IRTAPITests(APITestCase):
         self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_answer_word_without_active_session_returns_400(self) -> None:
+        """Verify answering without an active Redis session returns 400 Bad Request."""
         response = self.client.post(
             self.answer_url,
             {"word_id": self.words[0].id, "known": 1},
@@ -264,6 +282,7 @@ class IRTAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_full_irt_loop_completes_and_seeds_user_vocabulary(self) -> None:
+        """Verify a complete CAT session saves final_theta and bulk-seeds UserWord."""
         start_res = self.client.post(
             self.start_url,
             {"domains": ["dom_it_cs"]},
@@ -303,6 +322,7 @@ class IRTAPITests(APITestCase):
         )
 
     def test_irt_helper_functions_and_explicit_overrides(self) -> None:
+        """Verify SE calculation, stopping rule, and explicit click overrides."""
         se_initial = calculate_standard_error(0.0, [])
         se_after_items = calculate_standard_error(0.0, [0.0, 0.1, -0.1, 0.0])
         self.assertLess(se_after_items, se_initial)

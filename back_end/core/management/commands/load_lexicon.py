@@ -1,4 +1,7 @@
+"""Django management command to bulk-import the master lexicon CSV into LexiconWord."""
+
 import csv
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -7,6 +10,8 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import transaction
 
 from core.models import LexiconWord
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CSV_PATH = (
     settings.BASE_DIR.parent / "nlp" / "data_ready" / "fin_master_complete.csv"
@@ -57,9 +62,12 @@ OPTIONAL_FLOAT_FIELDS = (
 
 
 class Command(BaseCommand):
+    """Management command (`python manage.py load_lexicon`) to populate LexiconWord."""
+
     help = "Load vocabulary lexicon from fin_master_complete.csv into LexiconWord."
 
     def add_arguments(self, parser: CommandParser) -> None:
+        """Register CLI flags `--csv` and `--replace`."""
         parser.add_argument(
             "--csv",
             type=Path,
@@ -73,10 +81,13 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        """Read CSV rows, validate numeric columns, and bulk-insert LexiconWord rows."""
         csv_path: Path = options["csv"]
         if not csv_path.exists():
+            logger.error("Lexicon CSV file not found at %s", csv_path)
             raise CommandError(f"CSV file not found: {csv_path}")
 
+        logger.info("Reading lexicon CSV from %s", csv_path)
         words_to_create: list[LexiconWord] = []
         skipped_rows = 0
 
@@ -111,17 +122,27 @@ class Command(BaseCommand):
         with transaction.atomic():
             if options["replace"]:
                 deleted_count, _ = LexiconWord.objects.all().delete()
+                logger.info("Deleted %d existing LexiconWord rows", deleted_count)
                 self.stdout.write(f"Deleted {deleted_count} existing rows.")
 
             LexiconWord.objects.bulk_create(words_to_create, batch_size=1000)
 
         if skipped_rows:
+            logger.warning(
+                "Skipped %d incomplete rows during lexicon import",
+                skipped_rows,
+            )
             self.stdout.write(
                 self.style.WARNING(
                     f"Skipped {skipped_rows} incomplete rows with missing values."
                 )
             )
 
+        logger.info(
+            "Successfully loaded %d LexiconWord rows from %s",
+            len(words_to_create),
+            csv_path.name,
+        )
         self.stdout.write(
             self.style.SUCCESS(
                 f"Successfully loaded {len(words_to_create)} words "

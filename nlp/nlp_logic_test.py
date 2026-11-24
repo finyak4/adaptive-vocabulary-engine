@@ -1,13 +1,21 @@
+"""
+SpaCy vocabulary & phrasal-verb extraction pipeline and cross-lingual
+orthographic similarity / Zipf frequency experiments.
+"""
+
+import logging
+
 import Levenshtein
 import spacy
 from unidecode import unidecode
 from wordfreq import zipf_frequency
 
-nlp = spacy.load("en_core_web_sm", disable=["ner", "parser"])
-texts = [
-    "I need to figure it out by tomorrow. The dog ran away.",
-    "He deposited money in the bank. Then he gave up.",
-]
+logging.basicConfig(
+    level=logging.INFO,
+    format="[%(asctime)s] %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
+
 lt = """Tom did play hookey, and he had a very good time. He got
 back home barely in season to help Jim, the small colored
 boy, saw next-day’s wood and split the kindlings before supper — at least he was there in time to tell his adventures to
@@ -42,16 +50,21 @@ texts = [
 nlp = spacy.load("en_core_web_sm", disable=["ner", "textcat"])
 
 
-def extract_vocabulary_complete(texts):
-    results = []
+def extract_vocabulary_complete(
+    input_texts: list[str],
+) -> list[list[tuple[str, str]]]:
+    """
+    Extract lemmatized single-word vocabulary and multi-word phrasal/prepositional
+    verbs from a list of English texts using SpaCy dependency trees.
+    """
+    results: list[list[tuple[str, str]]] = []
 
-    for doc in nlp.pipe(texts, batch_size=50):
-        doc_vocab = set()
+    for doc in nlp.pipe(input_texts, batch_size=50):
+        doc_vocab: set[tuple[str, str]] = set()
         multi_word_tokens = set()
 
         for token in doc:
             if token.pos_ == "VERB":
-                # Find attached particles (prt) and prepositions (prep)
                 particles = [child for child in token.children if child.dep_ == "prt"]
                 prepositions = [
                     child for child in token.children if child.dep_ == "prep"
@@ -59,7 +72,6 @@ def extract_vocabulary_complete(texts):
 
                 # 1. Handle 3-part phrasal verbs (e.g., "come up with")
                 if particles and prepositions:
-                    # We just take the first particle and first preposition for simplicity
                     lemma = (
                         f"{token.lemma_} {particles[0].lemma_} {prepositions[0].lemma_}"
                     )
@@ -97,27 +109,27 @@ def extract_vocabulary_complete(texts):
     return results
 
 
-# extracted = extract_vocabulary_complete(texts)
+if __name__ == "__main__":
+    input1 = "cryptography"
+    input2 = "криптографія"
+    input3 = "kryptografia"
 
-# for word, pos in extracted[3]:
-#     if pos == "PREP_VERB_CANDIDATE" or pos == "PHRASAL_VERB":
-#         print(f"- {word} ({pos})")
+    dist_calc = Levenshtein.ratio(unidecode(input1), unidecode(input2))
+    logger.info(
+        "Levenshtein ratio between %s and %s: %.4f",
+        input1,
+        input2,
+        dist_calc,
+    )
 
-# print(unidecode("українська"))
-input1 = "cryptography"
-input2 = "криптографія"
-input3 = "kryptografia"
+    dist_calc2 = Levenshtein.ratio(unidecode(input1), unidecode(input3))
+    logger.info(
+        "Levenshtein ratio between %s and %s: %.4f",
+        input1,
+        input3,
+        dist_calc2,
+    )
 
-dist_calc = Levenshtein.ratio(unidecode(input1), unidecode(input2))
-
-print(f"The Levenshtein distance between {input1} and {input2} is : {dist_calc}")
-
-dist_calc2 = Levenshtein.ratio(unidecode(input1), unidecode(input3))
-
-print(f"The Levenshtein distance between {input1} and {input3} is : {dist_calc2}")
-
-print(zipf_frequency(input1, "en"))
-print("-----------")
-print(zipf_frequency(input2, "uk"))
-print("-----------")
-print(zipf_frequency(input3, "pl"))
+    logger.info("Zipf frequency (en) %s: %.2f", input1, zipf_frequency(input1, "en"))
+    logger.info("Zipf frequency (uk) %s: %.2f", input2, zipf_frequency(input2, "uk"))
+    logger.info("Zipf frequency (pl) %s: %.2f", input3, zipf_frequency(input3, "pl"))

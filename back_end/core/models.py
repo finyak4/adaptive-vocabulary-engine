@@ -1,23 +1,32 @@
+"""Database models for users, the master vocabulary lexicon, and user vocabulary."""
+
+import logging
 from typing import Any, ClassVar
 
 from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 
+logger = logging.getLogger(__name__)
+
 
 class CustomUserManager(BaseUserManager["User"]):
+    """Custom manager for email-authenticated User model without a username field."""
+
     def create_user(
         self,
         email: str,
         password: str | None = None,
         **extra_fields: Any,
     ) -> "User":
+        """Create and persist a regular user identified by email address."""
         if not email:
             raise ValueError("The Email field must be set")
         email = self.normalize_email(email)
         user = self.model(email=email, **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
+        logger.info("Created user account for email=%s", email)
         return user
 
     def create_superuser(
@@ -26,6 +35,7 @@ class CustomUserManager(BaseUserManager["User"]):
         password: str | None = None,
         **extra_fields: Any,
     ) -> "User":
+        """Create and persist an administrative superuser account."""
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
 
@@ -34,10 +44,16 @@ class CustomUserManager(BaseUserManager["User"]):
         if extra_fields.get("is_superuser") is not True:
             raise ValueError("Superuser must have is_superuser=True.")
 
+        logger.info("Creating superuser account for email=%s", email)
         return self.create_user(email, password, **extra_fields)
 
 
 class User(AbstractUser):
+    """
+    Application user profile storing authentication credentials alongside
+    psychometric calibration parameters (native language, IRT theta, and domains).
+    """
+
     username = None  # type: ignore[assignment]
     email = models.EmailField("email address", unique=True)
 
@@ -55,6 +71,12 @@ class User(AbstractUser):
 
 
 class LexiconWord(models.Model):
+    """
+    Master vocabulary entry (~7,900 English lemmas) enriched with CEFR level,
+    SUBTLEX Zipf frequency, base IRT difficulty (b_base), 20 semantic domain
+    similarity scores, and 12 cross-lingual cognate scores.
+    """
+
     # Core Word Data
     word = models.CharField(max_length=100, db_index=True)
     pos_clean = models.CharField(max_length=20)
@@ -111,6 +133,11 @@ class LexiconWord(models.Model):
 
 
 class UserWord(models.Model):
+    """
+    Records a word known by a specific user (either seeded after IRT/LLTM
+    calibration or learned during reading sessions).
+    """
+
     user = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
@@ -124,7 +151,6 @@ class UserWord(models.Model):
 
     class Meta:
         unique_together = ("user", "word", "pos_clean")
-
         indexes = [models.Index(fields=["user", "word"])]
 
     def __str__(self) -> str:

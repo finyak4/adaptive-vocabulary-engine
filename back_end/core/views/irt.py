@@ -1,4 +1,10 @@
+"""
+Computerized Adaptive Testing (CAT) views and vocabulary seeding logic
+using 1PL Item Response Theory (IRT) and Linear Logistic Test Model (LLTM).
+"""
+
 import json
+import logging
 import os
 import random
 from typing import Any, cast
@@ -16,7 +22,9 @@ from rest_framework.response import Response
 
 from core.models import LexiconWord, User, UserWord
 
-# Connect to local Redis
+logger = logging.getLogger(__name__)
+
+# Connect to local Redis for ephemeral CAT session state
 r = redis.Redis(
     host=os.getenv("REDIS_HOST", "localhost"),
     port=int(os.getenv("REDIS_PORT", "6379")),
@@ -30,7 +38,7 @@ TARGET_SE = 0.43
 PRIOR_PRECISION = 1.0
 
 W_COG = 0.65  # Cognate difficulty reduction weight
-W_DOM = 0.35  # Reduced domain weight (keeps low-level noise negligible)
+W_DOM = 0.35  # Domain difficulty reduction weight
 KNOWN_THRESHOLD = 0.70
 
 VALID_LANGS = {
@@ -78,8 +86,9 @@ def get_next_calibration_word(
     asked_ids: set[int] | list[int] | None = None,
 ) -> LexiconWord | None:
     """
-    Finds a word with P(Known) ≈ 0.50 (b_base ≈ theta) that has no cognate
-    overlap with the user's native language and no overlap with their domains.
+    Select a calibration word with P(Known) ≈ 0.50 (b_base ≈ theta) that has
+    no cognate overlap with the user's native language and minimal overlap with
+    their selected domains (Maximum Fisher Information item selection).
     """
     filters: dict[str, Any] = {}
 
@@ -100,6 +109,10 @@ def get_next_calibration_word(
     )
 
     if not candidates:
+        logger.debug(
+            "No strict calibration candidates at theta=%.3f; using fallback",
+            theta,
+        )
         candidates = list(
             LexiconWord.objects.exclude(id__in=(asked_ids or []))
             .annotate(diff=Abs(F("b_base") - theta))
@@ -114,8 +127,8 @@ def get_next_calibration_word(
 
 def calculate_standard_error(theta: float, asked_b: list[float]) -> float:
     """
-    Recomputes exact posterior Standard Error at the current theta estimate
-    across all items answered so far.
+    Recompute exact posterior Standard Error at the current theta estimate
+    across all items answered so far: SE(theta) = 1 / sqrt(I_prior + sum(P_i * Q_i)).
     """
     if not asked_b:
         return float(1.0 / np.sqrt(PRIOR_PRECISION))
@@ -127,7 +140,12 @@ def calculate_standard_error(theta: float, asked_b: list[float]) -> float:
 
 
 def should_stop_test(step: int, se: float) -> bool:
-    """Standard 3-part CAT stopping rule: min floor, SE target, max ceiling."""
+    """
+    Evaluate the 3-part CAT stopping criterion:
+    - Minimum floor of MIN_STEPS items
+    - Target precision threshold (SE <= TARGET_SE)
+    - Maximum ceiling of MAX_STEPS items
+    """
     if step >= MAX_STEPS:
         return True
     if step >= MIN_STEPS and se <= TARGET_SE:
@@ -142,8 +160,9 @@ def seed_user_vocabulary(
     explicit_unknown_ids: set[int] | None = None,
 ) -> int:
     """
-    Applies the LLTM shift across all 7,900 LexiconWords and bulk-inserts
-    predicted known words into UserWord. Runs in ~150-250ms.
+    Apply the LLTM difficulty shift (b' = b_base - W_COG*cog - W_DOM*dom)
+    across all LexiconWords and bulk-insert predicted known words (P >= 0.70)
+    and explicitly known test words into UserWord.
     """
     explicit_known_ids = explicit_known_ids or set()
     explicit_unknown_ids = explicit_unknown_ids or set()
@@ -161,6 +180,7 @@ def seed_user_vocabulary(
 
     rows = list(LexiconWord.objects.values_list(*query_fields))
     if not rows:
+        logger.warning("seed_user_vocabulary called when LexiconWord table is empty")
         return 0
 
     # 2. Vectorized LLTM calculation in NumPy
@@ -201,7 +221,7 @@ def seed_user_vocabulary(
                 )
             )
 
-    # 4. Single batched DB write (~100ms for 4,000 rows in Postgres)
+    # 4. Single batched DB write
     with transaction.atomic():
         if explicit_unknown_ids:
             unknown_words = LexiconWord.objects.filter(
@@ -215,6 +235,12 @@ def seed_user_vocabulary(
             ignore_conflicts=True,
         )
 
+    logger.info(
+        "Seeded %d UserWord entries for user id=%s at theta=%.3f",
+        len(to_create),
+        user.id,
+        theta,
+    )
     return len(to_create)
 
 
@@ -222,8 +248,8 @@ def seed_user_vocabulary(
 @permission_classes([IsAuthenticated])
 def start_vocab_test(request: Request) -> Response:
     """
-    Initializes the session in Redis and returns the first word.
-    Optional payload: {"domains": ["dom_it_cs"]}
+    Initialize an adaptive vocabulary test session in Redis and return the first word.
+    Optional JSON payload: `{"domains": ["dom_it_cs", ...]}`.
     """
     user = cast(User, request.user)
     data = request.data
@@ -241,6 +267,9 @@ def start_vocab_test(request: Request) -> Response:
         selected_domains=user.selected_domains,
     )
     if first_word is None:
+        logger.error(
+            "Cannot start IRT test for user id=%s: LexiconWord is empty", user.id
+        )
         return Response(
             {"error": "No calibration words available in lexicon."},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -258,6 +287,13 @@ def start_vocab_test(request: Request) -> Response:
 
     # Expire the Redis key after 1 hour
     r.setex(session_key, 3600, json.dumps(state))
+    logger.info(
+        "Started IRT session for user id=%s (lang=%s, domains=%s, first_word=%s)",
+        user.id,
+        user.native_language,
+        user.selected_domains,
+        first_word.word,
+    )
 
     return Response(
         {
@@ -275,15 +311,18 @@ def start_vocab_test(request: Request) -> Response:
 @permission_classes([IsAuthenticated])
 def answer_word(request: Request) -> Response:
     """
-    Processes the click, updates Theta, and returns the next word.
-    When the stopping criterion is reached, saves final Theta and seeds UserWord.
-    Payload: {"word_id": 145, "known": 1}
+    Process a user's binary response (`{"word_id": int, "known": 0 | 1}`),
+    update the ability estimate (theta) and Standard Error, and either return
+    the next calibration word or finalize the test and seed UserWord.
     """
     user = cast(User, request.user)
     session_key = f"vocab_test:{user.id}"
 
     state_str = r.get(session_key)
     if not isinstance(state_str, str) or not state_str:
+        logger.warning(
+            "IRT answer submitted with expired/missing session for user id=%s", user.id
+        )
         return Response(
             {"error": "Session expired or not started."},
             status=status.HTTP_400_BAD_REQUEST,
@@ -293,6 +332,9 @@ def answer_word(request: Request) -> Response:
         word_id = int(request.data["word_id"])
         known = int(bool(int(request.data["known"])))
     except (KeyError, TypeError, ValueError):
+        logger.warning(
+            "Invalid IRT answer payload from user id=%s: %s", user.id, request.data
+        )
         return Response(
             {"error": "Valid 'word_id' and 'known' (0 or 1) are required."},
             status=status.HTTP_400_BAD_REQUEST,
@@ -307,6 +349,11 @@ def answer_word(request: Request) -> Response:
     unknown_ids: set[int] = set(state.get("unknown_ids", []))
 
     if word_id in asked_ids:
+        logger.warning(
+            "Duplicate answer for word_id=%d in active session for user id=%s",
+            word_id,
+            user.id,
+        )
         return Response(
             {"error": "This word has already been answered in this session."},
             status=status.HTTP_400_BAD_REQUEST,
@@ -315,6 +362,7 @@ def answer_word(request: Request) -> Response:
     try:
         word = LexiconWord.objects.get(id=word_id)
     except LexiconWord.DoesNotExist:
+        logger.warning("LexiconWord id=%d not found for user id=%s", word_id, user.id)
         return Response(
             {"error": "Word not found in lexicon."},
             status=status.HTTP_404_NOT_FOUND,
@@ -351,6 +399,15 @@ def answer_word(request: Request) -> Response:
         )
 
         r.delete(session_key)
+        logger.info(
+            "Completed IRT test for user id=%s in %d steps "
+            "(theta=%.3f, se=%.3f, seeded=%d)",
+            user.id,
+            completed_steps,
+            new_theta,
+            current_se,
+            seeded_count,
+        )
 
         return Response(
             {
@@ -369,6 +426,7 @@ def answer_word(request: Request) -> Response:
         asked_ids=asked_ids,
     )
     if next_word is None:
+        logger.warning("Ran out of calibration words for user id=%s", user.id)
         return Response(
             {"error": "No more calibration words available."},
             status=status.HTTP_400_BAD_REQUEST,
@@ -381,6 +439,15 @@ def answer_word(request: Request) -> Response:
     state["known_ids"] = list(known_ids)
     state["unknown_ids"] = list(unknown_ids)
     r.setex(session_key, 3600, json.dumps(state))
+
+    logger.debug(
+        "IRT step %d for user id=%s: theta=%.3f, se=%.3f, next_word=%s",
+        step,
+        user.id,
+        new_theta,
+        current_se,
+        next_word.word,
+    )
 
     return Response(
         {

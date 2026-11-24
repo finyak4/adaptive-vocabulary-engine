@@ -1,26 +1,11 @@
-# from pathlib import Path
-# import numpy as np
-# import pandas as pd
-# from sentence_transformers import SentenceTransformer
+"""
+Stage 2 Data Preparation:
+Enriches words with WordNet synset definitions, encodes them with
+SentenceTransformer (`all-MiniLM-L6-v2`), computes max-pooled similarity
+across 20 semantic domains, and outputs `data_ready/fin_with_domains_v2.csv`.
+"""
 
-# BASE_DIR = Path(__file__).resolve().parent
-# ROOT_DIR = BASE_DIR.parent
-# DATA_READY_DIR = ROOT_DIR / "data_ready"
-
-# df = pd.read_csv(DATA_READY_DIR / "fin_with_b.csv")
-
-# # A) Domain Matrix (7900 x 384) @ (384 x K)
-# model = SentenceTransformer("all-MiniLM-L6-v2")
-# word_inputs = [f"{w} ({p})" for w, p in zip(df['word'], df['pos_clean'])]
-# W = model.encode(word_inputs, normalize_embeddings=True)
-
-
-# np.save(ROOT_DIR / "W_embeddings.npy", W)
-
-# W = np.load(ROOT_DIR / "W_embeddings.npy")
-
-# print(W.shape)
-
+import logging
 from pathlib import Path
 
 import nltk
@@ -29,31 +14,41 @@ import pandas as pd
 from nltk.corpus import wordnet as wn
 from sentence_transformers import SentenceTransformer
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="[%(asctime)s] %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
+
 BASE_DIR = Path(__file__).resolve().parent
 DATA_READY_DIR = BASE_DIR.parent / "data_ready"
 
-# Download WordNet locally once (takes 2 seconds)
 nltk.download("wordnet", quiet=True)
 
-df = pd.read_csv(DATA_READY_DIR / "fin_with_b.csv")
+input_path = DATA_READY_DIR / "fin_with_b.csv"
+logger.info("Loading vocabulary with base IRT difficulty from %s", input_path)
+df = pd.read_csv(input_path)
 
-# 1. Enrich each word with its WordNet definitions (up to 2 senses so polysemous words like 'matrix' or 'java' cover all meanings)
 POS_MAP = {"noun": wn.NOUN, "verb": wn.VERB, "adjective": wn.ADJ, "adverb": wn.ADV}
 
 
-def get_enriched_word_text(word, pos_clean):
+def get_enriched_word_text(word: str, pos_clean: str) -> str:
+    """
+    Combine a word with up to 2 WordNet synset definitions matching its part of
+    speech so polysemous words hit their relevant semantic domains.
+    """
     wn_pos = POS_MAP.get(str(pos_clean).lower(), None)
     synsets = wn.synsets(str(word), pos=wn_pos) if wn_pos else wn.synsets(str(word))
     if not synsets:
         return str(word)
-    # Combine the top 2 definitions so words with multiple meanings (e.g. 'matrix', 'bug', 'cell') hit their technical domains
     defs = "; ".join([s.definition() for s in synsets[:2]])
     return f"{word}: {defs}"
 
 
-word_texts = [get_enriched_word_text(w, p) for w, p in zip(df["word"], df["pos_clean"])]
+word_texts = [
+    get_enriched_word_text(w, p) for w, p in zip(df["word"], df["pos_clean"])
+]
 
-# 2. Define Domains as LISTS of distinct anchor phrases (Not one blurry string!)
 DOMAINS = {
     "dom_it_cs": [
         "computer programming",
@@ -206,24 +201,25 @@ DOMAINS = {
     ],
 }
 
+logger.info("Encoding %d enriched word texts with all-MiniLM-L6-v2...", len(word_texts))
 model = SentenceTransformer("all-MiniLM-L6-v2")
-
-# 3. Encode enriched words -> (7917, 384)
 W_emb = model.encode(word_texts, normalize_embeddings=True, show_progress_bar=True)
 
-# 4. For each domain, encode its list of sub-phrases and take the MAX similarity per word
 for dom_col, phrases in DOMAINS.items():
-    P_emb = model.encode(phrases, normalize_embeddings=True)  # Shape: (K, 384)
-
-    # Dot product of all words against all K phrases in this domain -> (7917, K)
+    P_emb = model.encode(phrases, normalize_embeddings=True)
     sub_sims = W_emb @ P_emb.T
-
-    # Max-pool across the K phrases so a word only needs to match ONE sub-field (e.g., linear algebra)
     max_sim = sub_sims.max(axis=1)
-
-    # Clamp noise below 0.35 to 0.0, and rescale [0.35, 0.75] -> [0.0, 1.0] for clean LLTM weights
-    cleaned = np.where(max_sim >= 0.35, np.clip((max_sim - 0.35) / 0.40, 0.0, 1.0), 0.0)
+    cleaned = np.where(
+        max_sim >= 0.35,
+        np.clip((max_sim - 0.35) / 0.40, 0.0, 1.0),
+        0.0,
+    )
     df[dom_col] = np.round(cleaned, 4)
 
-df.to_csv(DATA_READY_DIR / "fin_with_domains_v2.csv", index=False)
-print(df[list(DOMAINS.keys())].max())
+output_path = DATA_READY_DIR / "fin_with_domains_v2.csv"
+df.to_csv(output_path, index=False)
+logger.info(
+    "Saved domain-enriched vocabulary to %s. Max domain scores:\n%s",
+    output_path,
+    df[list(DOMAINS.keys())].max(),
+)
