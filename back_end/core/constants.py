@@ -2,7 +2,6 @@ from django.db import models
 
 
 class Language(models.TextChoices):
-    EN = "en", "English"
     ES = "es", "Spanish"
     PL = "pl", "Polish"
     FR = "fr", "French"

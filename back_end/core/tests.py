@@ -137,7 +137,7 @@ class AuthAPITests(APITestCase):
             self.profile_url,
             {
                 "native_language": "pl",
-                "selected_domains": ["dom_it_cs", "dom_mathematics"],
+                "selected_domains": ["it_cs", "mathematics"],
                 "vocab_theta": 2.5,  # read-only; should be ignored
             },
             format="json",
@@ -147,7 +147,7 @@ class AuthAPITests(APITestCase):
         self.assertEqual(self.user.native_language, "pl")
         self.assertEqual(
             self.user.selected_domains,
-            ["dom_it_cs", "dom_mathematics"],
+            ["it_cs", "mathematics"],
         )
         self.assertEqual(self.user.vocab_theta, 0.0)
 
@@ -230,7 +230,7 @@ class IRTAPITests(APITestCase):
         """Verify `/api/irt/start/` filters domains and picks a non-cognate word."""
         response = self.client.post(
             self.start_url,
-            {"domains": ["dom_it_cs", "invalid_domain"]},
+            {"domains": ["it_cs", "invalid_domain"]},
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -243,13 +243,13 @@ class IRTAPITests(APITestCase):
         self.assertNotEqual(response.data["word"]["id"], self.cognate_word.id)
 
         self.user.refresh_from_db()
-        self.assertEqual(self.user.selected_domains, ["dom_it_cs"])
+        self.assertEqual(self.user.selected_domains, ["it_cs"])
 
     def test_answer_word_updates_theta_and_rejects_duplicates(self) -> None:
         """Verify answering a word updates theta and duplicate word_ids return 400."""
         start_res = self.client.post(
             self.start_url,
-            {"domains": ["dom_it_cs"]},
+            {"domains": ["it_cs"]},
             format="json",
         )
         first_word_id = start_res.data["word"]["id"]
@@ -285,7 +285,7 @@ class IRTAPITests(APITestCase):
         """Verify a complete CAT session saves final_theta and bulk-seeds UserWord."""
         start_res = self.client.post(
             self.start_url,
-            {"domains": ["dom_it_cs"]},
+            {"domains": ["it_cs"]},
             format="json",
         )
         current_word_id = start_res.data["word"]["id"]
@@ -337,7 +337,7 @@ class IRTAPITests(APITestCase):
         get_next_calibration_word(
             theta=0.0,
             native_lang="pl",
-            selected_domains=["dom_it_cs"],
+            selected_domains=["it_cs"],
         )
 
         # Explicitly mark easy_word as unknown and hard_word as known

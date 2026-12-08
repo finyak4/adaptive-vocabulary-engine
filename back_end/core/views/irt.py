@@ -148,9 +148,7 @@ def start_vocab_test(request: Request) -> Response:
     if isinstance(data, dict) and "domains" in data:
         raw_domains = data.get("domains")
         if isinstance(raw_domains, list):
-            user.selected_domains = [
-                f"dom_{d}" for d in raw_domains if d in Domain.values
-            ]
+            user.selected_domains = [f"{d}" for d in raw_domains if d in Domain.values]
             user.save(update_fields=["selected_domains"])
 
     first_word = get_next_calibration_word(

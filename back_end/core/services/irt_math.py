@@ -1,5 +1,4 @@
 import logging
-import math
 import random
 from typing import Any
 
@@ -71,7 +70,7 @@ def get_next_calibration_word(
 
 def p_known(theta: float, difficulty: float) -> float:
     """1PL IRT probability that a learner with ability theta knows a word."""
-    return 1.0 / (1.0 + math.exp(-(theta - difficulty)))
+    return 1.0 / (1.0 + np.exp(-(theta - difficulty)))
 
 
 def calculate_standard_error(theta: float, asked_b: list[float]) -> float:
