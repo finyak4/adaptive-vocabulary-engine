@@ -6,7 +6,7 @@ from typing import Any
 from rest_framework import serializers
 
 from core.constants import Domain, Language
-from core.models import User
+from core.models import LexiconWord, User
 
 logger = logging.getLogger(__name__)
 
@@ -58,3 +58,24 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "selected_domains",
         )
         read_only_fields = ("id", "email", "vocab_theta")
+
+
+class StartVocabTestSerializer(serializers.Serializer):
+    domains = serializers.ListField(
+        child=serializers.ChoiceField(choices=Domain.choices),
+        required=False,
+    )
+
+
+class AnswerWordSerializer(serializers.Serializer):
+    word_id = serializers.IntegerField(min_value=1)
+    known = serializers.BooleanField()  # DRF accepts True/False and 1/0
+
+
+class CalibrationWordSerializer(serializers.ModelSerializer):
+    text = serializers.CharField(source="word")
+    pos = serializers.CharField(source="pos_clean")
+
+    class Meta:
+        model = LexiconWord
+        fields = ["id", "text", "pos"]

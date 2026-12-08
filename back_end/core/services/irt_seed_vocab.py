@@ -1,7 +1,11 @@
 import logging
+import random
+from typing import Any
 
 import numpy as np
 from django.db import transaction
+from django.db.models import F
+from django.db.models.functions import Abs
 
 from core.constants import Domain, Language
 from core.models import LexiconWord, User, UserWord
@@ -9,9 +13,10 @@ from core.services.irt_math import predict_known_probabilities
 
 logger = logging.getLogger(__name__)
 
-W_COG = 0.65  # Cognate difficulty reduction weight
-W_DOM = 0.35
 KNOWN_THRESHOLD = 0.70
+
+MAX_DOMAIN_OVERLAP = 0.10
+CANDIDATE_POOL_SIZE = 5
 
 
 def seed_user_vocabulary(
@@ -50,19 +55,16 @@ def seed_user_vocabulary(
     b_base = np.array([row[3] for row in rows], dtype=float)
 
     col_idx = 4
+    cog_scores: np.ndarray[Any, Any] | None = None
     if cog_col:
         cog_scores = np.array([row[col_idx] for row in rows], dtype=float)
         col_idx += 1
-    else:
-        cog_scores = np.zeros(len(rows), dtype=float)
 
-    if dom_cols:
-        dom_matrix = np.array([row[col_idx:] for row in rows], dtype=float)
-        dom_scores = dom_matrix.max(axis=1)
-    else:
-        dom_scores = np.zeros(len(rows), dtype=float)
+    dom_matrix: np.ndarray[Any, Any] | None = (
+        np.array([row[col_idx:] for row in rows], dtype=float) if dom_cols else None
+    )
 
-    probs = predict_known_probabilities(theta, b_base, cog_scores, dom_scores)
+    probs = predict_known_probabilities(theta, b_base, cog_scores, dom_matrix)
     # 3. Build bulk insert list, overriding predictions with explicit test clicks
     to_create: list[UserWord] = []
     for i, row in enumerate(rows):
@@ -103,3 +105,51 @@ def seed_user_vocabulary(
         theta,
     )
     return len(to_create)
+
+
+def get_next_calibration_word(
+    theta: float = 0.0,
+    native_lang: str | None = None,
+    selected_domains: list[str] | None = None,
+    asked_ids: set[int] | list[int] | None = None,
+) -> LexiconWord | None:
+    """
+    Select a calibration word with P(Known) ≈ 0.50 (b_base ≈ theta) that has
+    no cognate overlap with the user's native language and minimal overlap with
+    their selected domains (Maximum Fisher Information item selection).
+    """
+    filters: dict[str, Any] = {}
+
+    if native_lang in Language.values:
+        filters[f"cog_{native_lang}"] = 0.0
+
+    for dom in selected_domains or []:
+        if dom in Domain.values:
+            filters[f"dom_{dom}__lte"] = MAX_DOMAIN_OVERLAP
+
+    queryset = LexiconWord.objects.filter(**filters)
+
+    if asked_ids:
+        queryset = queryset.exclude(id__in=asked_ids)
+
+    candidates = list(
+        queryset.annotate(diff=Abs(F("b_base") - theta)).order_by("diff")[
+            :CANDIDATE_POOL_SIZE
+        ]
+    )
+
+    if not candidates:
+        logger.debug(
+            "No strict calibration candidates at theta=%.3f; using fallback",
+            theta,
+        )
+        candidates = list(
+            LexiconWord.objects.exclude(id__in=(asked_ids or []))
+            .annotate(diff=Abs(F("b_base") - theta))
+            .order_by("diff")[:CANDIDATE_POOL_SIZE]
+        )
+
+    if not candidates:
+        return None
+
+    return random.choice(candidates)  # nosec B311

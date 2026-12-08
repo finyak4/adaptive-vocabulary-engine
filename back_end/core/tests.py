@@ -8,12 +8,8 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from core.models import LexiconWord, User, UserWord
-from core.views.irt import (
-    calculate_standard_error,
-    get_next_calibration_word,
-    seed_user_vocabulary,
-    should_stop_test,
-)
+from core.services.irt_math import calculate_standard_error, should_stop_test
+from core.services.irt_seed_vocab import get_next_calibration_word, seed_user_vocabulary
 
 
 class FakeRedis:
@@ -193,7 +189,10 @@ class IRTAPITests(APITestCase):
         self.client.force_authenticate(user=self.user)
 
         self.fake_redis = FakeRedis()
-        self.redis_patcher = patch("core.views.irt.r", self.fake_redis)
+        self.redis_patcher = patch(
+            "core.services.irt_session.get_redis_client",
+            return_value=self.fake_redis,
+        )
         self.redis_patcher.start()
 
         # Seed 30 calibration-safe lexicon words spanning b_base in [-2.5, 2.5]
@@ -227,10 +226,17 @@ class IRTAPITests(APITestCase):
         self.redis_patcher.stop()
 
     def test_start_vocab_test_saves_domains_and_returns_first_word(self) -> None:
-        """Verify `/api/irt/start/` filters domains and picks a non-cognate word."""
-        response = self.client.post(
+        """Verify `/api/irt/start/` validates domains and picks a non-cognate word."""
+        bad_res = self.client.post(
             self.start_url,
             {"domains": ["it_cs", "invalid_domain"]},
+            format="json",
+        )
+        self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        response = self.client.post(
+            self.start_url,
+            {"domains": ["it_cs"]},
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
