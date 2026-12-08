@@ -6,21 +6,24 @@ using 1PL Item Response Theory (IRT) and Linear Logistic Test Model (LLTM).
 import json
 import logging
 import os
-import random
-from typing import Any, cast
+from typing import cast
 
 import numpy as np
 import redis
 from django.db import transaction
-from django.db.models import F
-from django.db.models.functions import Abs
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from core.constants import Domain, Language
 from core.models import LexiconWord, User, UserWord
+from core.services.irt_math import (
+    calculate_standard_error,
+    get_next_calibration_word,
+    should_stop_test,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,125 +35,10 @@ r = redis.Redis(
     decode_responses=True,
 )
 
-MIN_STEPS = 10
-MAX_STEPS = 25
-TARGET_SE = 0.43
-PRIOR_PRECISION = 1.0
 
 W_COG = 0.65  # Cognate difficulty reduction weight
 W_DOM = 0.35  # Domain difficulty reduction weight
 KNOWN_THRESHOLD = 0.70
-
-VALID_LANGS = {
-    "pl",
-    "es",
-    "fr",
-    "de",
-    "it",
-    "pt",
-    "nl",
-    "sv",
-    "uk",
-    "ru",
-    "cs",
-    "tr",
-}
-VALID_DOMAINS = {
-    "dom_it_cs",
-    "dom_finance_econ",
-    "dom_business_mgmt",
-    "dom_medicine_health",
-    "dom_biology_nature",
-    "dom_physics_engineering",
-    "dom_chemistry",
-    "dom_mathematics",
-    "dom_law_politics",
-    "dom_history_war",
-    "dom_psychology_soc",
-    "dom_philosophy_rel",
-    "dom_literature_arts",
-    "dom_music_film",
-    "dom_scifi_fantasy",
-    "dom_travel_geog",
-    "dom_food_culinary",
-    "dom_sports_fitness",
-    "dom_environment",
-    "dom_education_ling",
-}
-
-
-def get_next_calibration_word(
-    theta: float = 0.0,
-    native_lang: str | None = None,
-    selected_domains: list[str] | None = None,
-    asked_ids: set[int] | list[int] | None = None,
-) -> LexiconWord | None:
-    """
-    Select a calibration word with P(Known) ≈ 0.50 (b_base ≈ theta) that has
-    no cognate overlap with the user's native language and minimal overlap with
-    their selected domains (Maximum Fisher Information item selection).
-    """
-    filters: dict[str, Any] = {}
-
-    if native_lang in VALID_LANGS:
-        filters[f"cog_{native_lang}"] = 0.0
-
-    for dom in selected_domains or []:
-        if dom in VALID_DOMAINS:
-            filters[f"{dom}__lte"] = 0.10
-
-    queryset = LexiconWord.objects.filter(**filters)
-
-    if asked_ids:
-        queryset = queryset.exclude(id__in=asked_ids)
-
-    candidates = list(
-        queryset.annotate(diff=Abs(F("b_base") - theta)).order_by("diff")[:5]
-    )
-
-    if not candidates:
-        logger.debug(
-            "No strict calibration candidates at theta=%.3f; using fallback",
-            theta,
-        )
-        candidates = list(
-            LexiconWord.objects.exclude(id__in=(asked_ids or []))
-            .annotate(diff=Abs(F("b_base") - theta))
-            .order_by("diff")[:5]
-        )
-
-    if not candidates:
-        return None
-
-    return random.choice(candidates)  # nosec B311
-
-
-def calculate_standard_error(theta: float, asked_b: list[float]) -> float:
-    """
-    Recompute exact posterior Standard Error at the current theta estimate
-    across all items answered so far: SE(theta) = 1 / sqrt(I_prior + sum(P_i * Q_i)).
-    """
-    if not asked_b:
-        return float(1.0 / np.sqrt(PRIOR_PRECISION))
-
-    b_arr = np.array(asked_b, dtype=float)
-    probs = 1.0 / (1.0 + np.exp(-(theta - b_arr)))
-    test_info = PRIOR_PRECISION + float(np.sum(probs * (1.0 - probs)))
-    return float(1.0 / np.sqrt(test_info))
-
-
-def should_stop_test(step: int, se: float) -> bool:
-    """
-    Evaluate the 3-part CAT stopping criterion:
-    - Minimum floor of MIN_STEPS items
-    - Target precision threshold (SE <= TARGET_SE)
-    - Maximum ceiling of MAX_STEPS items
-    """
-    if step >= MAX_STEPS:
-        return True
-    if step >= MIN_STEPS and se <= TARGET_SE:
-        return True
-    return False
 
 
 def seed_user_vocabulary(
@@ -169,9 +57,11 @@ def seed_user_vocabulary(
 
     # 1. Pick only the columns needed for this specific user
     cog_col = (
-        f"cog_{user.native_language}" if user.native_language in VALID_LANGS else None
+        f"cog_{user.native_language}"
+        if user.native_language in Language.values
+        else None
     )
-    dom_cols = [d for d in (user.selected_domains or []) if d in VALID_DOMAINS]
+    dom_cols = [f"dom_{d}" for d in (user.selected_domains or []) if d in Domain.values]
 
     query_fields = ["id", "word", "pos_clean", "b_base"]
     if cog_col:
@@ -258,7 +148,9 @@ def start_vocab_test(request: Request) -> Response:
     if isinstance(data, dict) and "domains" in data:
         raw_domains = data.get("domains")
         if isinstance(raw_domains, list):
-            user.selected_domains = [d for d in raw_domains if d in VALID_DOMAINS]
+            user.selected_domains = [
+                f"dom_{d}" for d in raw_domains if d in Domain.values
+            ]
             user.save(update_fields=["selected_domains"])
 
     first_word = get_next_calibration_word(
