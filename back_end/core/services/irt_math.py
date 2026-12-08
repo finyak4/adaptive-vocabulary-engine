@@ -18,6 +18,8 @@ MIN_STEPS = 10
 MAX_STEPS = 25
 TARGET_SE = 0.43
 PRIOR_PRECISION = 1.0
+W_COG = 0.65  # Cognate difficulty reduction weight
+W_DOM = 0.35  # Domain difficulty reduction weight
 
 
 def get_next_calibration_word(
@@ -99,3 +101,18 @@ def should_stop_test(step: int, se: float) -> bool:
     if step >= MIN_STEPS and se <= TARGET_SE:
         return True
     return False
+
+
+def predict_known_probabilities(
+    theta: float,
+    b_base: np.ndarray,
+    cog_scores: np.ndarray | None = None,
+    dom_matrix: np.ndarray | None = None,
+) -> np.ndarray:
+    """Apply LLTM difficulty shift and return P(Known) for each word."""
+    b_prime = b_base.astype(float)
+    if cog_scores is not None:
+        b_prime = b_prime - (W_COG * cog_scores)
+    if dom_matrix is not None:
+        b_prime = b_prime - (W_DOM * dom_matrix.max(axis=1))
+    return p_known(theta, b_prime)
